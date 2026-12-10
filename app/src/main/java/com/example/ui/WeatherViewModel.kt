@@ -65,6 +65,9 @@ data class WeatherUiState(
     val isAiLoading: Boolean = false,
     val isCheckingUpdates: Boolean = false,
     val updateCheckResult: UpdateCheckResult? = null,
+    val isProUpgradePromptVisible: Boolean = false,
+    val isProUpgradeDismissed: Boolean = false,
+    val isDownloadingPro: Boolean = false,
     val errorMessage: String? = null
 ) {
     val isNightEffective: Boolean
@@ -122,7 +125,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 MorningWeatherNotificationManager.DEFAULT_MORNING_MINUTE
             ),
             isChristmasThemeEnabled = prefs.getBoolean("christmas_theme_enabled", false),
-            isChristmasIconEnabled = prefs.getBoolean("christmas_icon_enabled", false)
+            isChristmasIconEnabled = prefs.getBoolean("christmas_icon_enabled", false),
+            isProUpgradeDismissed = prefs.getBoolean("pro_upgrade_prompt_dismissed", false),
+            isProUpgradePromptVisible = !prefs.getBoolean("pro_upgrade_prompt_dismissed", false)
         )
     )
     val uiState: StateFlow<WeatherUiState> = _uiState.asStateFlow()
@@ -383,6 +388,42 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissUpdateDialog() {
         _uiState.update { it.copy(updateCheckResult = null, isCheckingUpdates = false) }
+    }
+
+    fun openProUpgradeDialog() {
+        _uiState.update { it.copy(isProUpgradePromptVisible = true, isSettingsOpen = false) }
+    }
+
+    fun dismissProUpgradeDialog(rememberChoice: Boolean = true) {
+        if (rememberChoice) {
+            prefs.edit().putBoolean("pro_upgrade_prompt_dismissed", true).apply()
+        }
+        _uiState.update {
+            it.copy(
+                isProUpgradePromptVisible = false,
+                isProUpgradeDismissed = if (rememberChoice) true else it.isProUpgradeDismissed
+            )
+        }
+    }
+
+    fun downloadProUpgrade(context: Context = getApplication()) {
+        if (_uiState.value.isDownloadingPro) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDownloadingPro = true) }
+            try {
+                AppUpdateManager.startProUpgradeDownload(context)
+                prefs.edit().putBoolean("pro_upgrade_prompt_dismissed", true).apply()
+                _uiState.update {
+                    it.copy(
+                        isDownloadingPro = false,
+                        isProUpgradePromptVisible = false,
+                        isProUpgradeDismissed = true
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isDownloadingPro = false) }
+            }
+        }
     }
 
     fun openSettings() {

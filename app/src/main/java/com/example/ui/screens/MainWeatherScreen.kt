@@ -111,6 +111,9 @@ fun MainWeatherScreen(
     onSetAppStyle: (AppStyle) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onDismissUpdateDialog: () -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
+    onDownloadProUpgrade: () -> Unit = {},
+    onDismissProUpgrade: () -> Unit = {},
     onToggleDataTracking: (Boolean) -> Unit = {},
     onToggleUseCurrentLocation: (Boolean) -> Unit = {},
     onToggleMorningNotifications: (Boolean) -> Unit = {},
@@ -918,7 +921,18 @@ fun MainWeatherScreen(
             onToggleChristmasIcon = onToggleChristmasIcon,
             onDetectCurrentLocation = onFetchCurrentLocation,
             onCheckForUpdates = onCheckForUpdates,
+            onOpenProUpgrade = onOpenProUpgrade,
             onDismiss = onCloseSettings
+        )
+    }
+
+    // Free Pro Upgrade Offer Pop-Up
+    if (uiState.isProUpgradePromptVisible && !uiState.isSettingsOpen && uiState.weatherInfo != null) {
+        ProUpgradeDialog(
+            isNight = isNight,
+            isDownloading = uiState.isDownloadingPro,
+            onDownloadPro = onDownloadProUpgrade,
+            onDismiss = onDismissProUpgrade
         )
     }
 

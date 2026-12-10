@@ -115,6 +115,7 @@ fun SettingsDialog(
     onToggleChristmasIcon: (Boolean) -> Boolean = { true },
     onDetectCurrentLocation: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onOpenProUpgrade: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1140,6 +1141,35 @@ fun SettingsDialog(
                                 text = "Check for Updates (GitHub)",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Re-open Free Pro Upgrade pop-up button
+                        OutlinedButton(
+                            onClick = onOpenProUpgrade,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                Color(0xFFF59E0B).copy(alpha = 0.65f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_open_pro_upgrade_dialog"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = Color(0xFFF59E0B)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Upgrade to Sheep Weather Pro (Free)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor
                             )
                         }
                     }

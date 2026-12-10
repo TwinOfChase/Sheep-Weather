@@ -31,6 +31,10 @@ object AppUpdateManager {
     private const val FALLBACK_DIRECT_APK_URL = "https://github.com/TwinOfChase/Sheep-Weather/releases/latest/download/SheepWeather-v2.7.3.apk"
     private const val FALLBACK_RELEASES_WEB_URL = "https://github.com/TwinOfChase/Sheep-Weather/releases/latest"
 
+    const val PRO_GITHUB_REPO = "TwinOfChase/Sheep-Weather-Pro"
+    const val PRO_RELEASE_TAG = "V.1.0.0"
+    const val PRO_RELEASE_PAGE_URL = "https://github.com/TwinOfChase/Sheep-Weather-Pro/releases/tag/V.1.0.0"
+
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -66,23 +70,8 @@ object AppUpdateManager {
                 val releaseName = json.optString("name", "Version $cleanLatestVer")
                 val releaseBody = json.optString("body", "Bug fixes and performance improvements.")
 
-                // Look for .apk asset
-                var apkUrl = ""
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", "")
-                            break
-                        }
-                    }
-                }
-
-                if (apkUrl.isBlank()) {
-                    apkUrl = json.optString("html_url", FALLBACK_RELEASES_WEB_URL)
-                }
+                val apkUrl = extractApkUrlFromReleaseJson(body)
+                    ?: json.optString("html_url", FALLBACK_RELEASES_WEB_URL)
 
                 val isAvailable = compareVersions(cleanLatestVer, currentVer) > 0
 
@@ -120,10 +109,81 @@ object AppUpdateManager {
     }
 
     /**
+     * Resolves the direct APK asset URL from the Sheep Weather Pro GitHub release,
+     * checking latest first and falling back to tag V.1.0.0, then the release page URL.
+     */
+    suspend fun resolveProApkDownloadUrl(): String = withContext(Dispatchers.IO) {
+        val candidateApiUrls = listOf(
+            "https://api.github.com/repos/$PRO_GITHUB_REPO/releases/latest",
+            "https://api.github.com/repos/$PRO_GITHUB_REPO/releases/tags/$PRO_RELEASE_TAG"
+        )
+        for (apiUrl in candidateApiUrls) {
+            try {
+                val request = Request.Builder()
+                    .url(apiUrl)
+                    .header("Accept", "application/vnd.github.v3+json")
+                    .header("User-Agent", "SheepWeather-Android")
+                    .build()
+                val response = httpClient.newCall(request).execute()
+                val body = response.body?.string()
+                if (response.isSuccessful && !body.isNullOrBlank()) {
+                    val apkUrl = extractApkUrlFromReleaseJson(body)
+                    if (!apkUrl.isNullOrBlank()) {
+                        return@withContext apkUrl
+                    }
+                }
+            } catch (_: Exception) {
+                // Try next candidate or fall back cleanly to the GitHub release page
+            }
+        }
+        PRO_RELEASE_PAGE_URL
+    }
+
+    suspend fun startProUpgradeDownload(context: Context): String {
+        val downloadTarget = resolveProApkDownloadUrl()
+        withContext(Dispatchers.Main) {
+            startApkDownload(
+                context = context,
+                downloadUrl = downloadTarget,
+                destinationFileName = "SheepWeatherPro-latest.apk",
+                notificationTitle = "Sheep Weather Pro",
+                notificationDescription = "Downloading free Sheep Weather Pro APK...",
+                fallbackWebUrl = PRO_RELEASE_PAGE_URL
+            )
+        }
+        return downloadTarget
+    }
+
+    internal fun extractApkUrlFromReleaseJson(jsonBody: String): String? {
+        return try {
+            val json = JSONObject(jsonBody)
+            val assets = json.optJSONArray("assets") ?: return null
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                val name = asset.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    val url = asset.optString("browser_download_url", "")
+                    if (url.isNotBlank()) return url
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Downloads and initiates APK installation.
      * Uses DownloadManager when available, with browser intent fallback.
      */
-    fun startApkDownload(context: Context, downloadUrl: String? = null) {
+    fun startApkDownload(
+        context: Context,
+        downloadUrl: String? = null,
+        destinationFileName: String = "SheepWeather-latest.apk",
+        notificationTitle: String = "Sheep Weather Update",
+        notificationDescription: String = "Downloading latest Sheep Weather APK...",
+        fallbackWebUrl: String = FALLBACK_RELEASES_WEB_URL
+    ) {
         val targetUrl = if (!downloadUrl.isNullOrBlank()) downloadUrl else FALLBACK_DIRECT_APK_URL
 
         try {
@@ -132,10 +192,10 @@ object AppUpdateManager {
             // If it's a direct APK link, try system DownloadManager
             if (targetUrl.endsWith(".apk", ignoreCase = true)) {
                 val request = DownloadManager.Request(uri).apply {
-                    setTitle("Sheep Weather Update")
-                    setDescription("Downloading latest Sheep Weather APK...")
+                    setTitle(notificationTitle)
+                    setDescription(notificationDescription)
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "SheepWeather-latest.apk")
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, destinationFileName)
                     setMimeType("application/vnd.android.package-archive")
                 }
 
@@ -155,7 +215,7 @@ object AppUpdateManager {
             Toast.makeText(context, "Opening APK download...", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             try {
-                val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(FALLBACK_RELEASES_WEB_URL)).apply {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackWebUrl)).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
                 context.startActivity(fallbackIntent)

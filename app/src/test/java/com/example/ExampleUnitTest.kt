@@ -25,6 +25,7 @@ import com.example.ui.theme.PohutukawaCrimson
 import com.example.ui.theme.PohutukawaCrimsonGlow
 import com.example.ui.theme.WarmHolidayGold
 import com.example.ui.theme.resolveSheepWeatherPalette
+import com.example.util.AppUpdateManager
 import com.example.util.TemperatureUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -276,6 +277,22 @@ class ExampleUnitTest {
     assertEquals(48, info.hourly.size)
     assertEquals(48, info.hourly.map { it.timeIso }.distinct().size)
     assertEquals("Now", info.hourly.first().displayHour)
+  }
+
+  @Test
+  fun proUpgradeTarget_pointsToProReleaseAndKeepsBuildVersionUnchanged() {
+    assertEquals("TwinOfChase/Sheep-Weather-Pro", AppUpdateManager.PRO_GITHUB_REPO)
+    assertEquals("V.1.0.0", AppUpdateManager.PRO_RELEASE_TAG)
+    assertEquals(
+      "https://github.com/TwinOfChase/Sheep-Weather-Pro/releases/tag/V.1.0.0",
+      AppUpdateManager.PRO_RELEASE_PAGE_URL
+    )
+    assertEquals("1.0.0", AppUpdateManager.sanitizeVersion(AppUpdateManager.PRO_RELEASE_TAG))
+    assertEquals("2.7.3", AppUpdateManager.getCurrentVersion())
+
+    val defaultState = WeatherUiState()
+    assertFalse(defaultState.isDownloadingPro)
+    assertFalse(defaultState.isProUpgradeDismissed)
   }
 }
 
