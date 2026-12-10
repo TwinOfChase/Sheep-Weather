@@ -1,10 +1,20 @@
 package com.example
 
+import com.example.data.local.LocationEntity
+import com.example.data.local.WeatherCacheEntity
+import com.example.data.local.WeatherDao
 import com.example.data.model.CurrentWeather
 import com.example.data.model.DailyWeather
 import com.example.data.model.WeatherInfo
+import com.example.data.remote.CurrentUnitsDto
+import com.example.data.remote.DailyDto
+import com.example.data.remote.HourlyDto
+import com.example.data.remote.OpenMeteoResponse
+import com.example.data.remote.WeatherApiService
+import com.example.data.repository.WeatherRepository
 import com.example.notifications.MorningWeatherNotificationManager
 import com.example.ui.WeatherUiState
+import com.example.ui.screens.resolveHourlyDayLabel
 import com.example.ui.theme.CandlelightGold
 import com.example.ui.theme.ChristmasPineNightCanvas
 import com.example.ui.theme.ChristmasWarmCreamCanvas
@@ -16,11 +26,17 @@ import com.example.ui.theme.PohutukawaCrimsonGlow
 import com.example.ui.theme.WarmHolidayGold
 import com.example.ui.theme.resolveSheepWeatherPalette
 import com.example.util.TemperatureUnit
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 
 class ExampleUnitTest {
   @Test
@@ -152,4 +168,131 @@ class ExampleUnitTest {
     assertEquals(DeepPineMint, christmasNight.secondaryAccent)
     assertEquals(CandlelightGold, christmasNight.goldAccent)
   }
+
+  @Test
+  fun hourlyDayLabel_resolvesTodayTomorrowAndDayAfter() {
+    assertEquals("Today", resolveHourlyDayLabel("2026-11-22T14:00", "2026-11-22"))
+    assertEquals("Tomorrow", resolveHourlyDayLabel("2026-11-23T09:00", "2026-11-22"))
+    assertEquals("Tue", resolveHourlyDayLabel("2026-11-24T11:00", "2026-11-22"))
+    assertNull(resolveHourlyDayLabel("T14:00", "2026-11-22"))
+  }
+
+  @Test
+  fun repository_parses48HoursFromOpenMeteo7DayPayload() = runBlocking {
+    val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:00", Locale.US)
+    val baseCal = Calendar.getInstance()
+    baseCal.set(Calendar.MINUTE, 0)
+    baseCal.set(Calendar.SECOND, 0)
+    baseCal.set(Calendar.MILLISECOND, 0)
+    baseCal.add(Calendar.HOUR_OF_DAY, -baseCal.get(Calendar.HOUR_OF_DAY))
+
+    val times = (0 until 168).map { offset ->
+      val cal = (baseCal.clone() as Calendar).apply { add(Calendar.HOUR_OF_DAY, offset) }
+      isoFormatter.format(cal.time)
+    }
+    var capturedForecastDays = -1
+    val fakeApi = object : WeatherApiService {
+      override suspend fun getForecast(
+        latitude: Double,
+        longitude: Double,
+        current: String,
+        hourly: String,
+        daily: String,
+        forecastDays: Int,
+        timezone: String
+      ): OpenMeteoResponse {
+        capturedForecastDays = forecastDays
+        return OpenMeteoResponse(
+          latitude = latitude,
+          longitude = longitude,
+          timezone = "Pacific/Auckland",
+          current = CurrentUnitsDto(
+            time = times.first(),
+            temperature2m = 17.5,
+            relativeHumidity2m = 64,
+            apparentTemperature = 16.5,
+            isDay = 1,
+            precipitation = 0.0,
+            weatherCode = 1,
+            windSpeed10m = 14.0
+          ),
+          hourly = HourlyDto(
+            time = times,
+            temperature2m = List(168) { 15.0 + (it % 8) },
+            relativeHumidity2m = List(168) { 60 },
+            apparentTemperature = List(168) { 14.0 + (it % 8) },
+            precipitationProbability = List(168) { 10 },
+            precipitation = List(168) { 0.0 },
+            weatherCode = List(168) { 1 },
+            windSpeed10m = List(168) { 12.0 },
+            uvIndex = List(168) { 3.0 },
+            cloudCover = List(168) { 25 }
+          ),
+          daily = DailyDto(
+            time = List(7) { "2026-11-${22 + it}" },
+            weatherCode = List(7) { 1 },
+            temperature2mMax = List(7) { 21.0 },
+            temperature2mMin = List(7) { 12.0 },
+            apparentTemperatureMax = List(7) { 20.0 },
+            apparentTemperatureMin = List(7) { 11.0 },
+            precipitationProbabilityMax = List(7) { 15 },
+            precipitationSum = List(7) { 0.0 },
+            sunrise = List(7) { "2026-11-22T06:00" },
+            sunset = List(7) { "2026-11-22T20:15" }
+          )
+        )
+      }
+    }
+    val fakeDao = InMemoryWeatherDao()
+    val repo = WeatherRepository(weatherDao = fakeDao, apiService = fakeApi)
+    val loc = LocationEntity(id = 1, name = "Wellington", country = "New Zealand", latitude = -41.29, longitude = 174.78)
+
+    val info = repo.getWeatherForLocation(loc, forceRefresh = true)
+    assertEquals(7, capturedForecastDays)
+    assertEquals(48, info.hourly.size)
+    assertEquals("Now", info.hourly.first().displayHour)
+    assertEquals(48, info.hourly.map { it.timeIso }.distinct().size)
+  }
+
+  @Test
+  fun repository_offlineFallbackProvides48UniqueHours() = runBlocking {
+    val failingApi = object : WeatherApiService {
+      override suspend fun getForecast(
+        latitude: Double,
+        longitude: Double,
+        current: String,
+        hourly: String,
+        daily: String,
+        forecastDays: Int,
+        timezone: String
+      ): OpenMeteoResponse {
+        throw RuntimeException("Offline")
+      }
+    }
+    val repo = WeatherRepository(weatherDao = InMemoryWeatherDao(), apiService = failingApi)
+    val loc = LocationEntity(id = 2, name = "Auckland", country = "New Zealand", latitude = -36.85, longitude = 174.76)
+
+    val info = repo.getWeatherForLocation(loc, forceRefresh = true)
+    assertEquals(48, info.hourly.size)
+    assertEquals(48, info.hourly.map { it.timeIso }.distinct().size)
+    assertEquals("Now", info.hourly.first().displayHour)
+  }
+}
+
+private class InMemoryWeatherDao : WeatherDao {
+  private val caches = mutableMapOf<String, WeatherCacheEntity>()
+  override fun getAllLocations(): Flow<List<LocationEntity>> = flowOf(emptyList())
+  override suspend fun getAllLocationsList(): List<LocationEntity> = emptyList()
+  override suspend fun getSelectedLocation(): LocationEntity? = null
+  override suspend fun getLocationById(id: Long): LocationEntity? = null
+  override suspend fun insertLocation(location: LocationEntity): Long = 1L
+  override suspend fun insertLocations(locations: List<LocationEntity>) {}
+  override suspend fun updateLocation(location: LocationEntity) {}
+  override suspend fun clearSelectedLocation() {}
+  override suspend fun setSelectedLocation(id: Long) {}
+  override suspend fun deleteLocation(location: LocationEntity) {}
+  override suspend fun getLocationCount(): Int = 0
+  override suspend fun getCachedWeather(key: String): WeatherCacheEntity? = caches[key]
+  override suspend fun insertCache(cache: WeatherCacheEntity) { caches[cache.locationKey] = cache }
+  override suspend fun clearCache(key: String) { caches.remove(key) }
 }

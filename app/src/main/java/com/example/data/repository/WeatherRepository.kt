@@ -352,8 +352,8 @@ class WeatherRepository(
         val hourFormatter = SimpleDateFormat("h a", Locale.US)
 
         val totalAvailable = hTimes.size
-        val count = minOf(24, totalAvailable - startIndex)
-        val actualCount = if (count > 0) count else minOf(24, totalAvailable)
+        val count = minOf(48, totalAvailable - startIndex)
+        val actualCount = if (count > 0) count else minOf(48, totalAvailable)
         val effStart = if (count > 0) startIndex else 0
 
         for (idx in 0 until actualCount) {
@@ -504,12 +504,16 @@ class WeatherRepository(
             sunset = "7:42 PM"
         )
 
-        val hourly = (0 until 24).map { i ->
-            val h = (hour + i) % 24
+        val fallbackIsoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:00", Locale.US)
+        val hourly = (0 until 48).map { i ->
+            val hourCal = (calendar.clone() as Calendar).apply {
+                add(Calendar.HOUR_OF_DAY, i)
+            }
+            val h = hourCal.get(Calendar.HOUR_OF_DAY)
             val hIsDay = h in 6..19
             val t = baseTemp + Math.sin(i * 0.26) * 4.0
             HourlyWeather(
-                timeIso = "T$h:00",
+                timeIso = fallbackIsoFormatter.format(hourCal.time),
                 displayHour = if (i == 0) "Now" else "${if (h == 0) 12 else if (h > 12) h - 12 else h} ${if (h < 12) "AM" else "PM"}",
                 temperature = Math.round(t * 10) / 10.0,
                 realFeel = Math.round((t - 0.7) * 10) / 10.0,

@@ -723,10 +723,10 @@ fun MainWeatherScreen(
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = "Deep-Dive",
+                                            text = "48h Deep-Dive",
                                             fontSize = (12f * fs).sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isNight) Color(0xFF60A5FA) else Color(0xFF0284C7)
+                                            color = if (palette.isChristmas) palette.primaryAccent else if (isNight) Color(0xFF60A5FA) else Color(0xFF0284C7)
                                         )
                                         Icon(
                                             imageVector = Icons.Default.ChevronRight,

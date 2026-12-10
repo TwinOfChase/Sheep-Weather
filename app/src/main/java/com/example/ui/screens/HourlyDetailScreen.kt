@@ -67,6 +67,8 @@ import com.example.ui.components.ConditionIcon
 import com.example.ui.theme.LocalSheepWeatherPalette
 import com.example.util.TemperatureFormatter
 import com.example.util.TemperatureUnit
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,11 +101,14 @@ fun HourlyDetailScreen(
     val textColor = palette.textPrimary
     val subTextColor = palette.textSecondary
 
-    // Calculate min/max for the current selected metric across hours to draw proportional bars
-    val hourlyList = weatherInfo.hourly
+    // Calculate min/max for the current selected metric across up to 48 hours
+    val hourlyList = weatherInfo.hourly.take(48)
+    val hourSpan = if (hourlyList.isNotEmpty()) hourlyList.size else 48
+    val firstIsoDatePrefix = hourlyList.firstOrNull()?.timeIso?.take(10)
     val values = hourlyList.map { getMetricValue(it, selectedCondition) }
     val minVal = values.minOrNull() ?: 0.0
     val maxVal = values.maxOrNull() ?: 1.0
+    val avgVal = if (values.isNotEmpty()) values.average() else 0.0
     val range = (maxVal - minVal).coerceAtLeast(1.0)
 
     Box(
@@ -124,7 +129,7 @@ fun HourlyDetailScreen(
                             color = textColor
                         )
                         Text(
-                            text = "${weatherInfo.locationName} • Next 24 Hours",
+                            text = "${weatherInfo.locationName} • Next $hourSpan Hours",
                             fontSize = 12.sp,
                             color = subTextColor
                         )
@@ -203,7 +208,7 @@ fun HourlyDetailScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .border(
                         1.dp,
-                        if (isNight) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.05f),
+                        palette.cardBorder,
                         RoundedCornerShape(20.dp)
                     )
             ) {
@@ -230,7 +235,7 @@ fun HourlyDetailScreen(
                                 .background(if (isNight) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.1f))
                         )
                         MetricStatItem(
-                            label = "24h Total",
+                            label = "${hourSpan}h Total",
                             value = "${"%.1f".format(totalRainMm)} mm",
                             textColor = textColor,
                             subTextColor = subTextColor
@@ -262,7 +267,7 @@ fun HourlyDetailScreen(
                         )
                         MetricStatItem(
                             label = "Average",
-                            value = "${formatVal(values.average(), selectedCondition, temperatureUnit)} ${getUnitLabel(selectedCondition, temperatureUnit)}",
+                            value = "${formatVal(avgVal, selectedCondition, temperatureUnit)} ${getUnitLabel(selectedCondition, temperatureUnit)}",
                             textColor = textColor,
                             subTextColor = subTextColor
                         )
@@ -294,6 +299,9 @@ fun HourlyDetailScreen(
                     val metricValue = getMetricValue(hour, selectedCondition)
                     val progress = ((metricValue - minVal) / range).toFloat().coerceIn(0.08f, 1.0f)
 
+                    val dayLabel = remember(hour.timeIso, firstIsoDatePrefix) {
+                        resolveHourlyDayLabel(hour.timeIso, firstIsoDatePrefix)
+                    }
                     Surface(
                         color = cardBg,
                         shape = RoundedCornerShape(18.dp),
@@ -302,7 +310,7 @@ fun HourlyDetailScreen(
                             .fillMaxWidth()
                             .border(
                                 1.dp,
-                                if (isNight) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.04f),
+                                palette.cardBorder,
                                 RoundedCornerShape(18.dp)
                             )
                             .testTag("hourly_item_$index")
@@ -313,8 +321,21 @@ fun HourlyDetailScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Hour & Condition
-                            Column(modifier = Modifier.width(68.dp)) {
+                            // Day, Hour & Condition
+                            Column(modifier = Modifier.width(74.dp)) {
+                                if (dayLabel != null) {
+                                    Text(
+                                        text = dayLabel,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (dayLabel == "Today") {
+                                            if (palette.isChristmas) palette.secondaryAccent else if (isNight) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                                        } else {
+                                            if (palette.isChristmas) palette.primaryAccent else subTextColor
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
                                 Text(
                                     text = hour.displayHour,
                                     fontWeight = FontWeight.Bold,
@@ -334,7 +355,7 @@ fun HourlyDetailScreen(
                                 size = 28.dp
                             )
 
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
 
                             // Bar showing relative magnitude
                             Column(modifier = Modifier.weight(1f)) {
@@ -354,7 +375,7 @@ fun HourlyDetailScreen(
                                             text = "Feels ${TemperatureFormatter.format(hour.realFeel, temperatureUnit)}",
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isNight) Color(0xFFFFB74D) else Color(0xFFD97706),
+                                            color = palette.goldAccent,
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -363,7 +384,7 @@ fun HourlyDetailScreen(
                                             text = "${"%.1f".format(hour.precipitationMm)} mm",
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isNight) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                                            color = if (palette.isChristmas) palette.secondaryAccent else if (isNight) Color(0xFF38BDF8) else Color(0xFF0284C7),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -378,7 +399,7 @@ fun HourlyDetailScreen(
                                         .fillMaxWidth()
                                         .height(8.dp)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isNight) Color(0xFF243356) else Color(0xFFE2E8F0))
+                                        .background(if (palette.isChristmas) palette.innerWellBg else if (isNight) Color(0xFF243356) else Color(0xFFE2E8F0))
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -394,7 +415,7 @@ fun HourlyDetailScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
 
                             // Primary Metric Number Display
                             Column(horizontalAlignment = Alignment.End) {
@@ -409,7 +430,7 @@ fun HourlyDetailScreen(
                                         text = "${"%.1f".format(hour.precipitationMm)} mm",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isNight) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                                        color = if (palette.isChristmas) palette.secondaryAccent else if (isNight) Color(0xFF38BDF8) else Color(0xFF0284C7)
                                     )
                                 }
                             }
@@ -484,5 +505,26 @@ private fun getConditionColors(type: HourlyConditionType, isNight: Boolean): Lis
         HourlyConditionType.HUMIDITY -> listOf(Color(0xFF00B4D8), Color(0xFF0077B6))
         HourlyConditionType.UV_INDEX -> listOf(Color(0xFFFFD166), Color(0xFFEF476F))
         HourlyConditionType.CLOUD_COVER -> listOf(Color(0xFF90A4AE), Color(0xFF546E7A))
+    }
+}
+
+internal fun resolveHourlyDayLabel(timeIso: String, firstIsoDatePrefix: String?): String? {
+    if (timeIso.length < 10 || firstIsoDatePrefix.isNullOrBlank() || firstIsoDatePrefix.length < 10) {
+        return null
+    }
+    val dateStr = timeIso.substring(0, 10)
+    val baseStr = firstIsoDatePrefix.substring(0, 10)
+    return try {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val date = sdf.parse(dateStr) ?: return null
+        val base = sdf.parse(baseStr) ?: return null
+        val diffDays = Math.round((date.time - base.time) / 86_400_000.0).toInt()
+        when (diffDays) {
+            0 -> "Today"
+            1 -> "Tomorrow"
+            else -> SimpleDateFormat("EEE", Locale.US).format(date)
+        }
+    } catch (_: Exception) {
+        null
     }
 }
